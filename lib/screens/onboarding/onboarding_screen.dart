@@ -37,6 +37,7 @@ import 'widgets/free_trial_guide_step.dart';
 import 'widgets/perfect_meal_step.dart';
 
 import '../../services/auth_service.dart';
+import '../../services/onboarding_tracker.dart';
 import '../../widgets/red_header_background.dart';
 import '../../services/iap_service.dart';
 import '../../services/revenuecat_service.dart';
@@ -218,6 +219,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       _currentPage = page;
     });
     _saveProgress();
+    OnboardingTracker.instance.screenShown(page);
   }
 
   Future<void> _saveProgress() async {
@@ -261,6 +263,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   Future<void> _restoreProgress() async {
     final progress = await OnboardingStorage.loadProgress();
     final resumeAt = widget.resumeAtPage;
+    // The PageView reports page changes only: the first screen shown is recorded here.
+    if (progress == null && resumeAt == null) OnboardingTracker.instance.screenShown(0);
     if (progress == null) {
       if (resumeAt != null && mounted) {
         setState(() => _currentPage = resumeAt);
