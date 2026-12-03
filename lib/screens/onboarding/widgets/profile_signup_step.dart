@@ -11,6 +11,8 @@ class ProfileSignupStep extends StatefulWidget {
   final VoidCallback onSignupGoogle;
   final VoidCallback onSignupApple;
   final VoidCallback onGuest;
+  /// "Already have an account? Sign in".
+  final VoidCallback onSignIn;
   final bool isAppleEnabled;
 
   const ProfileSignupStep({
@@ -19,6 +21,7 @@ class ProfileSignupStep extends StatefulWidget {
     required this.onSignupGoogle,
     required this.onSignupApple,
     required this.onGuest,
+    required this.onSignIn,
     this.isAppleEnabled = true,
   });
 
@@ -212,6 +215,24 @@ class _ProfileSignupStepState extends State<ProfileSignupStep>
                           icon: 'email.svg',
                           label: context.l10n.authSignInWithEmail,
                           iconColor: context.colors.textPrimary))),
+                    SizedBox(height: 12.h),
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: widget.onSignIn,
+                      child: Text.rich(
+                        TextSpan(
+                          text: context.l10n.welcomeHaveAccount,
+                          children: [
+                            TextSpan(
+                              text: context.l10n.commonSignIn,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                color: context.colors.accent)),
+                          ]),
+                        textAlign: TextAlign.center,
+                        style: GoogleFonts.poppins(
+                          fontSize: 14.sp,
+                          color: context.colors.textPrimary))),
                   ]))),
           ]);
       });

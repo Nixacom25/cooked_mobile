@@ -14,8 +14,8 @@ class IapService {
     RevenueCatService.instance.onPurchaseError = callback;
   }
 
-  void initialize({String? userId}) {
-    RevenueCatService.instance.initialize(userId: userId);
+  void initialize() {
+    RevenueCatService.instance.initialize();
   }
 
   void dispose() {}

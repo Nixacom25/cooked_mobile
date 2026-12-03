@@ -7,6 +7,8 @@ import '../../routes/app_routes.dart';
 import '../../services/auth_service.dart';
 import '../../services/user_service.dart';
 import '../../services/account_router.dart';
+import '../../services/pending_signup.dart';
+import '../onboarding/onboarding_screen.dart';
 import '../../core/l10n/l10n.dart';
 import '../welcome/welcome_screen.dart';
 import 'splash_pattern.dart';
@@ -43,7 +45,19 @@ class _SplashScreenState extends State<SplashScreen> {
   Future<bool> _beforeTransition() async {
     final signedIn = await _signedIn;
     if (!mounted) return false;
-    if (!signedIn) return true;
+    if (!signedIn) {
+      // Paid but closed the app before creating the account: straight back
+      // to "Save your personalized plan".
+      final resume = await PendingSignup.shouldResume();
+      if (!mounted) return false;
+      if (!resume) return true;
+      Navigator.of(context).pushNamedAndRemoveUntil(
+        AppRoutes.preferences,
+        (route) => false,
+        arguments: {'resumeAtPage': OnboardingScreen.signupPage},
+      );
+      return false;
+    }
     // Lapsed subscriptions stay signed in and go Home (premium actions open
     // the paywall); only an account abandoned at the onboarding
     // subscription step is sent back to finish it.

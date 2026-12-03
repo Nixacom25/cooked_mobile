@@ -19,8 +19,8 @@ class OnboardingTracker {
     'Meals', 'Dinner figured out', 'Frustrations', 'Savings', 'Costing more', 'Eating-out budget',
     'Groceries bad', 'Total savings', 'System loading', 'Goals', 'Age', 'Cuisines', 'Allergies', 'Dislikes',
     'Time preference', 'Cooking target', 'Healthy eating', 'Meal repetition', 'Cooked handles meals',
-    'Features excited', 'Profile loading', 'Social proof', 'Profile summary', 'Profile sign-up', 'Account', 'OTP',
-    'Free trial intro', 'Free trial guide', 'Trial (paywall)', 'Perfect meal',
+    'Features excited', 'Profile loading', 'Social proof', 'Profile summary', 'Free trial intro', 'Free trial guide',
+    'Trial (paywall)', 'Profile sign-up', 'Account', 'OTP', 'Perfect meal',
   ];
 
   static const _idKey = 'onboarding_install_id';

@@ -1491,6 +1491,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get authSignInWithEmail => 'Sign in with Email';
 
   @override
+  String get onbPurchaseNotLinked =>
+      'We couldn\'t connect your purchase to this account yet. Open Subscription and tap Restore purchases.';
+
+  @override
+  String get onbLinkRetryTitle => 'Almost there';
+
+  @override
+  String get onbLinkRetryBody =>
+      'Your account is ready, but we couldn\'t connect your purchase. Check your connection and try again. You won\'t be charged again.';
+
+  @override
   String get onbSavePlan => 'Save your\npersonalized plan';
 
   @override

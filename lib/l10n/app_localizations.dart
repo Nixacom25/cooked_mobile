@@ -2950,6 +2950,24 @@ abstract class AppLocalizations {
   /// **'Sign in with Email'**
   String get authSignInWithEmail;
 
+  /// No description provided for @onbPurchaseNotLinked.
+  ///
+  /// In en, this message translates to:
+  /// **'We couldn\'t connect your purchase to this account yet. Open Subscription and tap Restore purchases.'**
+  String get onbPurchaseNotLinked;
+
+  /// No description provided for @onbLinkRetryTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Almost there'**
+  String get onbLinkRetryTitle;
+
+  /// No description provided for @onbLinkRetryBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Your account is ready, but we couldn\'t connect your purchase. Check your connection and try again. You won\'t be charged again.'**
+  String get onbLinkRetryBody;
+
   /// No description provided for @onbSavePlan.
   ///
   /// In en, this message translates to:

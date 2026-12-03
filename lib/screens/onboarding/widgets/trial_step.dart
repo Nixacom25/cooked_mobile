@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter/material.dart';
 import '../referral_code_screen.dart';
+import '../../../services/auth_service.dart';
 import '../../../services/store_price_service.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter/services.dart';
@@ -17,6 +18,9 @@ class TrialStep extends StatefulWidget {
   /// Called when the user redeemed a referral/gift code (Premium unlocked,
   /// no payment needed).
   final VoidCallback? onRedeemed;
+  /// A code can only be redeemed on an account: called instead of opening the
+  /// code screen when the user hasn't signed up yet.
+  final VoidCallback? onAccountNeeded;
   final List<String> favoriteCuisines;
 
   const TrialStep({
@@ -25,6 +29,7 @@ class TrialStep extends StatefulWidget {
     required this.onSkip,
     this.showTrialBadge = true,
     this.onRedeemed,
+    this.onAccountNeeded,
     this.favoriteCuisines = const [],
   });
 
@@ -267,6 +272,10 @@ class _TrialStepState extends State<TrialStep> with SingleTickerProviderStateMix
 
   Future<void> _openReferralCode() async {
     HapticFeedback.selectionClick();
+    if (!AuthService.instance.isLoggedIn) {
+      widget.onAccountNeeded?.call();
+      return;
+    }
     final redeemed = await Navigator.push<bool>(
       context,
       MaterialPageRoute(

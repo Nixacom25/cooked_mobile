@@ -176,6 +176,7 @@ class _CookedAppState extends State<CookedApp> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       AppEventsService.instance.sessionStarted();
+      RevenueCatService.instance.retryLinkIfNeeded();
       // SharingService.instance.checkClipboard();
     } else if (state == AppLifecycleState.paused) {
       AppEventsService.instance.sessionEnded();

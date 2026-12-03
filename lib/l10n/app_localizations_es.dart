@@ -1498,6 +1498,17 @@ class AppLocalizationsEs extends AppLocalizations {
   String get authSignInWithEmail => 'Iniciar sesión con correo';
 
   @override
+  String get onbPurchaseNotLinked =>
+      'Aún no pudimos vincular tu compra a esta cuenta. Abre Suscripción y toca Restaurar compras.';
+
+  @override
+  String get onbLinkRetryTitle => 'Ya casi está';
+
+  @override
+  String get onbLinkRetryBody =>
+      'Tu cuenta está lista, pero no pudimos vincular tu compra. Revisa tu conexión e inténtalo de nuevo. No se te volverá a cobrar.';
+
+  @override
   String get onbSavePlan => 'Guarda tu\nplan personalizado';
 
   @override

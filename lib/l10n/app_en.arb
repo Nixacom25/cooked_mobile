@@ -517,6 +517,9 @@
     }
   },
   "authSignInWithEmail": "Sign in with Email",
+  "onbPurchaseNotLinked": "We couldn't connect your purchase to this account yet. Open Subscription and tap Restore purchases.",
+  "onbLinkRetryTitle": "Almost there",
+  "onbLinkRetryBody": "Your account is ready, but we couldn't connect your purchase. Check your connection and try again. You won't be charged again.",
   "onbSavePlan": "Save your\npersonalized plan",
   "onbTargetSubtitle": "This helps us recommend the right portions",
   "onbTargetTitle": "Who are you usually\ncooking for?",

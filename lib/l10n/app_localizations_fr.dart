@@ -1514,6 +1514,17 @@ class AppLocalizationsFr extends AppLocalizations {
   String get authSignInWithEmail => 'Se connecter avec l\'e-mail';
 
   @override
+  String get onbPurchaseNotLinked =>
+      'Votre achat n\'est pas encore rattaché à ce compte. Ouvrez Abonnement et touchez Restaurer les achats.';
+
+  @override
+  String get onbLinkRetryTitle => 'Presque terminé';
+
+  @override
+  String get onbLinkRetryBody =>
+      'Votre compte est prêt, mais votre achat n\'a pas pu y être rattaché. Vérifiez votre connexion et réessayez. Vous ne serez pas débité une deuxième fois.';
+
+  @override
   String get onbSavePlan => 'Enregistrez votre\nprogramme personnalisé';
 
   @override

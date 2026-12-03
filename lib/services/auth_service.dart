@@ -10,6 +10,7 @@ import 'cookbook_service.dart';
 import 'user_service.dart';
 import 'history_service.dart';
 import 'grocery_service.dart';
+import 'pending_signup.dart';
 import 'push_notification_service.dart';
 import '../core/services/tutorial_service.dart';
 import 'error_monitoring_service.dart';
@@ -158,6 +159,7 @@ class AuthService {
 
       bool accountExists = response.statusCode == 409 ||
           errorMessage.toLowerCase().contains('already exists') ||
+          errorMessage.toLowerCase().contains('already associated') ||
           errorMessage.toLowerCase().contains('email in use') ||
           errorMessage.toLowerCase().contains('existe déjà');
 
@@ -171,6 +173,12 @@ class AuthService {
           loginResult['info_message'] = appL10n.authAccountExistsLoggedIn;
           return loginResult;
         } catch (e) {
+          // Signed up earlier but closed the app before typing the code:
+          // send a new one and go on to the verification step.
+          if (e.toString().toLowerCase().contains('verify your account')) {
+            await resendCode(email);
+            return {};
+          }
           if (provider == 'GOOGLE' || provider == 'APPLE') {
             throw Exception('Ce compte existe déjà, mais la connexion via $provider a échoué.');
           } else {
@@ -553,9 +561,17 @@ class AuthService {
     _clearAllServiceData();
     _token = null;
 
-    // Deep cleanup: Delete all local data to avoid leaks
+    // Deep cleanup: Delete all local data to avoid leaks - except the answers
+    // of a user who paid in onboarding and isn't attached to an account yet
+    // (e.g. a failed sign-in): they must find their plan again.
     final prefs = await SharedPreferences.getInstance();
-    await prefs.clear();
+    if (await PendingSignup.isMarked()) {
+      for (final key in prefs.getKeys().toList()) {
+        if (!key.startsWith('onboarding_')) await prefs.remove(key);
+      }
+    } else {
+      await prefs.clear();
+    }
   }
 
   /// A usable session = a token AND the signed-in user's profile loaded from

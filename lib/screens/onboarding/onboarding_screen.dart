@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -38,6 +39,7 @@ import 'widgets/perfect_meal_step.dart';
 
 import '../../services/auth_service.dart';
 import '../../services/onboarding_tracker.dart';
+import '../../services/pending_signup.dart';
 import '../../widgets/red_header_background.dart';
 import '../../services/iap_service.dart';
 import '../../services/revenuecat_service.dart';
@@ -62,10 +64,16 @@ class OnboardingScreen extends StatefulWidget {
 
   const OnboardingScreen({super.key, this.resumeAtPage});
 
-  /// First subscription page (FreeTrialIntroStep), right after sign-up.
-  static const int subscriptionStartPage = 26;
-  /// Last subscription page (TrialStep).
-  static const int subscriptionEndPage = 28;
+  /// First subscription page (FreeTrialIntroStep), right after the plan.
+  static const int subscriptionStartPage = 23;
+  /// Last subscription page (TrialStep): offer, prices and checkout.
+  static const int subscriptionEndPage = 25;
+  /// "Save your personalized plan" (ProfileSignupStep), after the checkout.
+  static const int signupPage = 26;
+  static const int accountPage = 27;
+  static const int otpPage = 28;
+  /// PerfectMealStep.
+  static const int lastPage = 29;
 
   @override
   State<OnboardingScreen> createState() => _OnboardingScreenState();
@@ -83,7 +91,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   bool _isIapAvailable = false;
   String _selectedPlanId = 'yearly';
 
-  // State for all steps
+  /// The store confirmed a purchase that isn't saved to an account yet.
+  bool _paid = false;
+  /// Signing up to redeem a referral/gift code, before any purchase.
+  bool _redeemAfterSignup = false;
+
   // State for all steps
   String _email = '';
   String _password = '';
@@ -124,6 +136,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   void initState() {
     super.initState();
     _pageController = PageController(); // Initial fallback
+    // Opened there only for a purchase already confirmed (splash).
+    _paid = widget.resumeAtPage == OnboardingScreen.signupPage;
     _restoreProgress();
     _loadUser();
     _initIap();
@@ -140,14 +154,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     // (see buyPackage() below) - its own success/error callbacks are what
     // fire, not IapService's, so they must be wired here too or the
     // "Connecting..." loading state never clears after a successful purchase.
-    RevenueCatService.instance.onPurchaseSuccess = () {
-      if (mounted && _currentPage == 28) {
-        setState(() => _isLoading = false);
-        _pageController.nextPage(
-          duration: const Duration(milliseconds: 300),
-          curve: Curves.easeInOut);
-      }
-    };
+    RevenueCatService.instance.onPurchaseSuccess = _onPurchaseConfirmed;
+    // A purchase the store confirms late (app killed during the checkout).
+    RevenueCatService.instance.entitled.addListener(_onEntitlementChanged);
+    _checkExistingPurchase();
     RevenueCatService.instance.onPurchaseError = (error) {
       if (mounted) {
         setState(() => _isLoading = false);
@@ -158,12 +168,60 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       }
     };
 
+    await _loadPackages();
+  }
+
+  Future<void> _loadPackages() async {
+    await RevenueCatService.instance.initialize();
     final offerings = await RevenueCatService.instance.getOfferings();
     if (mounted && offerings?.current != null) {
       setState(() {
         _packages = offerings!.current!.availablePackages;
         _isIapAvailable = _packages.isNotEmpty;
       });
+    }
+  }
+
+  /// The store confirmed the purchase: save the plan to an account, or finish
+  /// when the user is already signed in.
+  Future<void> _onPurchaseConfirmed() async {
+    if (AuthService.instance.isLoggedIn) {
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+      if (_currentPage <= OnboardingScreen.subscriptionEndPage) {
+        _pageController.jumpToPage(OnboardingScreen.lastPage);
+      }
+      return;
+    }
+    await PendingSignup.mark();
+    if (!mounted) return;
+    setState(() {
+      _paid = true;
+      _isLoading = false;
+    });
+    if (_currentPage < OnboardingScreen.signupPage) {
+      _pageController.jumpToPage(OnboardingScreen.signupPage);
+    }
+  }
+
+  void _onEntitlementChanged() {
+    // Only on the subscription pages: earlier, the quiz comes first.
+    if (RevenueCatService.instance.entitled.value &&
+        !_paid &&
+        !AuthService.instance.isLoggedIn &&
+        _currentPage >= OnboardingScreen.subscriptionStartPage &&
+        _currentPage <= OnboardingScreen.subscriptionEndPage) {
+      _checkExistingPurchase(advance: true);
+    }
+  }
+
+  Future<void> _checkExistingPurchase({bool advance = false}) async {
+    if (await AuthService.instance.getToken() != null) return;
+    if (!await PendingSignup.shouldResume() || !mounted) return;
+    if (advance) {
+      await _onPurchaseConfirmed();
+    } else {
+      setState(() => _paid = true);
     }
   }
 
@@ -209,6 +267,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     IapService.instance.dispose();
     RevenueCatService.instance.onPurchaseSuccess = null;
     RevenueCatService.instance.onPurchaseError = null;
+    RevenueCatService.instance.entitled.removeListener(_onEntitlementChanged);
     _pageController.dispose();
     _analysisTimer?.cancel();
     super.dispose();
@@ -223,9 +282,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   }
 
   Future<void> _saveProgress() async {
+    // Finished: nothing left to resume.
+    if (_currentPage == OnboardingScreen.lastPage) return;
     final data = {
       'email': _email,
-      'password': _password,
       'acceptedTerms': _acceptedTerms,
       'firstName': _firstName,
       'lastName': _lastName,
@@ -280,7 +340,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     setState(() {
       _currentPage = progress['step'] ?? 0;
       _email = progress['email'] ?? '';
-      _password = progress['password'] ?? '';
       _acceptedTerms = progress['acceptedTerms'] ?? false;
       _firstName = progress['firstName'] ?? '';
       _lastName = progress['lastName'] ?? '';
@@ -309,6 +368,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       _spiceLevel = progress['spiceLevel'] ?? 'Medium heat';
       _cookingSkill = progress['cookingSkill'] ?? 'Home Cook';
       _cookingTime = progress['cookingTime'] ?? '15–30 minutes';
+      _cookingTarget = progress['cookingTarget'] ?? _cookingTarget;
       
       if (progress['favoriteCuisines'] != null) {
         _favoriteCuisines = (progress['favoriteCuisines'] as List).cast<String>();
@@ -338,8 +398,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
     // Existing account that never finished: go to the subscription steps,
     // unless the saved progress is already somewhere within them.
+    // A paid purchase without an account always reopens on "Save your plan".
     if (resumeAt != null &&
-        (_currentPage < resumeAt || _currentPage > OnboardingScreen.subscriptionEndPage)) {
+        (resumeAt == OnboardingScreen.signupPage ||
+            _currentPage < resumeAt ||
+            _currentPage > OnboardingScreen.subscriptionEndPage)) {
       _currentPage = resumeAt;
     }
 
@@ -405,26 +468,32 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       // MealRepetitionStep
     }
 
-    if (_currentPage <= 22) {
+    if (_currentPage < OnboardingScreen.subscriptionEndPage) {
       _pageController.nextPage(
         duration: const Duration(milliseconds: 300),
         curve: Curves.easeInOut);
-    } else if (_currentPage == 23) {
-      // ProfileSignupStep handles its own navigation via callbacks
-    } else if (_currentPage == 24) {
+    } else if (_currentPage == OnboardingScreen.accountPage) {
       // AccountStep -> Submit and potentially OTP
       _submitPreferences(isGuest: false);
-    } else if (_currentPage == 25) {
-      // OtpStep handles its own navigation via onComplete
-    } else if (_currentPage == 26 || _currentPage == 27) {
-      // FreeTrialIntroStep and FreeTrialGuideStep handle their own navigation
-    } else if (_currentPage == 28) {
+    } else if (_currentPage == OnboardingScreen.subscriptionEndPage) {
       // TrialStep Payment Trigger
+      if (_paid) {
+        // Already bought on this install: never charge twice.
+        await _onPurchaseConfirmed();
+        return;
+      }
+      if (_packages.isEmpty) await _loadPackages();
+      if (!mounted) return;
       if (!_isIapAvailable || _packages.isEmpty) {
-        // Fallback or dev: skip billing if store is unavailable
-        _pageController.nextPage(
-          duration: const Duration(milliseconds: 300),
-          curve: Curves.easeInOut);
+        if (kDebugMode) {
+          // Dev only: skip billing when the store is unavailable.
+          _skipTrial();
+        } else {
+          IosToast.show(
+            context,
+            message: context.l10n.payCouldNotStart,
+            type: ToastType.error);
+        }
         return;
       }
 
@@ -441,7 +510,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
       try {
         final success = await RevenueCatService.instance.buyPackage(packageToBuy);
-        if (!success) {
+        if (!success && mounted) {
           // Purchase was cancelled or failed - reset loading
           setState(() => _isLoading = false);
         }
@@ -457,9 +526,19 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     }
   }
 
+  /// Leaves the trial page without a purchase (dev skip, redeemed code).
+  void _skipTrial() {
+    _pageController.jumpToPage(AuthService.instance.isLoggedIn
+        ? OnboardingScreen.lastPage
+        : OnboardingScreen.signupPage);
+  }
+
   void _onBack() {
     HapticFeedback.selectionClick();
     FocusScope.of(context).unfocus();
+    if (_currentPage == OnboardingScreen.lastPage) return;
+    // Already paid: never back to the offer.
+    if (_currentPage == OnboardingScreen.signupPage && _paid) return;
     if (_currentPage == 20 || _currentPage == 8) return; // Prevent going back during loading steps
     if (_currentPage == 21) {
       // Skip ProfileLoadingStep (20) when going back from SocialProofStep (21)
@@ -511,7 +590,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     if (!isGuest &&
         !isSocial &&
         (_email.isEmpty || _password.isEmpty || !_acceptedTerms)) {
-      _pageController.jumpToPage(24);
+      _pageController.jumpToPage(OnboardingScreen.accountPage);
       IosToast.show(
         context,
         message: context.l10n.onbCompleteAccountInfo,
@@ -652,30 +731,24 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       setState(() => _isLoading = false);
 
       // Reset tutorial for new accounts
-      if (!isGuest) {
-        TutorialService.instance.reset();
-        await OnboardingStorage.clear();
+      if (!isGuest) TutorialService.instance.reset();
+
+      // Email sign-up: the account opens once the code is verified. The
+      // answers stay saved until then, in case the app is closed.
+      if (!isGuest && !AuthService.instance.isLoggedIn) {
+        _pageController.jumpToPage(OnboardingScreen.otpPage);
+        return;
       }
-
-      if (!mounted) return;
-
-      bool isFallbackLogin = registerResult?['info_message'] != null;
-
-      if (isFallbackLogin) {
-        IosToast.show(
-          context,
-          message: registerResult!['info_message'],
-          type: ToastType.success);
-        Navigator.pushNamedAndRemoveUntil(context, AppRoutes.home, (route) => false);
+      if (isGuest) {
+        _pageController.jumpToPage(OnboardingScreen.lastPage);
         return;
       }
 
-      // Navigation logic ONLY after success
-      if (isGuest || isSocial) {
-        _pageController.jumpToPage(26); // Jump to FreeTrialIntroStep directly
-      } else {
-        _pageController.jumpToPage(25); // Jump to OtpStep for local auth
+      final info = registerResult?['info_message'];
+      if (info != null) {
+        IosToast.show(context, message: info, type: ToastType.success);
       }
+      await _finishSignIn(existingAccount: info != null);
     } catch (e) {
       if (!mounted) return;
       setState(() => _isLoading = false);
@@ -694,6 +767,95 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         message: finalMsg,
         type: ToastType.error);
     }
+  }
+
+  /// Signed in (new or existing account): attach the anonymous purchase to
+  /// the Cooked account, then open the app with the plan and the entitlement.
+  Future<void> _finishSignIn({bool existingAccount = false}) async {
+    bool entitled;
+    while (true) {
+      if (!mounted) return;
+      setState(() => _isLoading = true);
+      try {
+        await UserService.instance.getCurrentUser();
+        entitled = await RevenueCatService.instance
+            .identifyNow()
+            .timeout(const Duration(seconds: 20));
+        // Paid on this device, account just created for it: RevenueCat
+        // always aliases a new account, but if the purchase still isn't
+        // there, attach this device's purchase to it.
+        if (!entitled && _paid && !existingAccount) {
+          entitled = await RevenueCatService.instance
+              .attachDevicePurchasesToNewAccount()
+              .timeout(const Duration(seconds: 30));
+        }
+        break;
+      } catch (_) {
+        if (!mounted) return;
+        setState(() => _isLoading = false);
+        // Nothing paid: a store outage must not hold a new account here.
+        if (!_paid && UserService.instance.currentUserNotifier.value != null) {
+          entitled = false;
+          break;
+        }
+        await _showLinkRetry();
+      }
+    }
+    if (!mounted) return;
+    setState(() => _isLoading = false);
+
+    if (entitled) {
+      // The store status RevenueCat returned unlocks the app.
+      UserService.instance.updateLocalUserPremiumStatus(true);
+      await PendingSignup.clear();
+      await OnboardingStorage.clear();
+      if (!mounted) return;
+      if (existingAccount) {
+        _goHome();
+      } else {
+        _pageController.jumpToPage(OnboardingScreen.lastPage);
+      }
+      return;
+    }
+
+    if (_paid) {
+      // E.g. an existing account RevenueCat doesn't merge with: no second
+      // purchase prompt, the user can restore from Subscription.
+      IosToast.show(
+        context,
+        message: context.l10n.onbPurchaseNotLinked,
+        type: ToastType.warning);
+      _goHome();
+    } else if (existingAccount) {
+      _goHome();
+    } else if (_redeemAfterSignup) {
+      _redeemAfterSignup = false;
+      _pageController.jumpToPage(OnboardingScreen.subscriptionEndPage);
+    } else {
+      _pageController.jumpToPage(OnboardingScreen.lastPage);
+    }
+  }
+
+  Future<void> _showLinkRetry() => showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => PopScope(
+          canPop: false,
+          child: AlertDialog(
+            title: Text(ctx.l10n.onbLinkRetryTitle),
+            content: Text(ctx.l10n.onbLinkRetryBody),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: Text(ctx.l10n.commonTryAgain)),
+            ])));
+
+  void _goHome() {
+    Navigator.pushNamedAndRemoveUntil(
+      context,
+      AppRoutes.home,
+      (route) => false,
+      arguments: {'initialTab': 0});
   }
 
   void _startAnalysisLoading() {
@@ -899,6 +1061,27 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                         totalSavings: _eatingOutSavings + _grocerySavings,
                         goals: _onboardingGoals,
                         onContinue: _onContinue), // step 23
+                      FreeTrialIntroStep(
+                        onContinue: () {
+                          _pageController.nextPage(duration: const Duration(milliseconds: 300), curve: Curves.easeInOut);
+                        }),
+                      FreeTrialGuideStep(
+                        onContinue: () {
+                          _pageController.nextPage(duration: const Duration(milliseconds: 300), curve: Curves.easeInOut);
+                        }), // step 25
+                      TrialStep(
+                        onPlanSelected: (plan) {
+                          setState(() => _selectedPlanId = plan);
+                          _onContinue();
+                        },
+                        onSkip: _skipTrial,
+                        onAccountNeeded: () {
+                          _redeemAfterSignup = true;
+                          _pageController.jumpToPage(OnboardingScreen.signupPage);
+                        },
+                        favoriteCuisines: _favoriteCuisines,
+                        // Referral/gift code redeemed: Premium is active, skip paying.
+                        onRedeemed: _skipTrial), // step 26
                       ProfileSignupStep(
                         onSignupEmail: () {
                           TermsValidationModal.show(
@@ -912,7 +1095,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                             _submitPreferences(provider: 'GOOGLE'),
                         onSignupApple: () =>
                             _submitPreferences(provider: 'APPLE'),
-                        onGuest: () => _submitPreferences(isGuest: true)), // step 24
+                        onSignIn: () => Navigator.pushNamed(context, AppRoutes.login),
+                        onGuest: () => _submitPreferences(isGuest: true)), // step 27
                       AccountStep(
                         initialEmail: _email,
                         initialPassword: _password,
@@ -941,30 +1125,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                             }),
                       OtpStep(
                         email: _email,
-                        onComplete: () {
-                          _pageController.nextPage(duration: const Duration(milliseconds: 300), curve: Curves.easeInOut);
-                        }),
-                      FreeTrialIntroStep(
-                        onContinue: () {
-                          _pageController.nextPage(duration: const Duration(milliseconds: 300), curve: Curves.easeInOut);
-                        }),
-                      FreeTrialGuideStep(
-                        onContinue: () {
-                          _pageController.nextPage(duration: const Duration(milliseconds: 300), curve: Curves.easeInOut);
-                        }), // step 25
-                      TrialStep(
-                        onPlanSelected: (plan) {
-                          setState(() => _selectedPlanId = plan);
-                          _onContinue();
-                        },
-                        onSkip: () {
-                          _pageController.nextPage(duration: const Duration(milliseconds: 300), curve: Curves.easeInOut);
-                        },
-                        favoriteCuisines: _favoriteCuisines,
-                        // Referral/gift code redeemed: Premium is active, skip paying.
-                        onRedeemed: () {
-                          _pageController.nextPage(duration: const Duration(milliseconds: 300), curve: Curves.easeInOut);
-                        }), // step 26
+                        onComplete: () => _finishSignIn()),
                       PerfectMealStep(
                         favoriteCuisines: _favoriteCuisines,
                         goals: _onboardingGoals,
@@ -974,11 +1135,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                             // Send welcome email after onboarding completion
                             UserService.instance.sendWelcomeEmail().catchError((e) {
                             });
-                            Navigator.pushNamedAndRemoveUntil(
-                              context,
-                              AppRoutes.home,
-                              (route) => false,
-                              arguments: {'initialTab': 0});
+                            OnboardingStorage.clear();
+                            _goHome();
                           }
                         },
                         onViewMore: () {
@@ -986,11 +1144,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                             // Send welcome email after onboarding completion
                             UserService.instance.sendWelcomeEmail().catchError((e) {
                             });
-                            Navigator.pushNamedAndRemoveUntil(
-                              context,
-                              AppRoutes.home,
-                              (route) => false,
-                              arguments: {'initialTab': 0});
+                            OnboardingStorage.clear();
+                            _goHome();
                           }
                         }),  // step 27
                     ].map((step) => Container(child: step)).toList())),
@@ -1019,12 +1174,12 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     _currentPage != 20 && // ProfileLoadingStep
                     _currentPage != 21 && // SocialProofStep
                     _currentPage != 22 && // ProfileSummaryStep
-                    _currentPage != 23 && // ProfileSignupStep
-                    _currentPage != 24 && // AccountStep
-                    _currentPage != 25 && // OtpStep
-                    _currentPage != 26 && // FreeTrialIntroStep
-                    _currentPage != 27 && // FreeTrialGuideStep
-                    _currentPage != 28 && // TrialStep
+                    _currentPage != 23 && // FreeTrialIntroStep
+                    _currentPage != 24 && // FreeTrialGuideStep
+                    _currentPage != 25 && // TrialStep
+                    _currentPage != 26 && // ProfileSignupStep
+                    _currentPage != 27 && // AccountStep
+                    _currentPage != 28 && // OtpStep
                     _currentPage != 29)  // PerfectMealStep
                   SafeArea(
                     top: false,

@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 
+import '../core/l10n/l10n.dart';
 import '../core/widgets/ios_toast.dart';
 import '../routes/app_routes.dart';
 import '../screens/onboarding/onboarding_screen.dart';
+import '../screens/onboarding/onboarding_storage.dart';
+import 'pending_signup.dart';
 import 'revenuecat_service.dart';
 import 'user_service.dart';
 
@@ -15,15 +18,28 @@ class AccountRouter {
   static Future<void> routeSignedInUser(NavigatorState nav, {bool announce = true}) async {
     // Fresh subscription state from RevenueCat first (bounded, so a slow
     // store can never hold the user on the login/splash screen).
+    bool? entitled; // null = RevenueCat didn't answer
     try {
-      await RevenueCatService.instance.identifyNow().timeout(const Duration(seconds: 5));
+      entitled = await RevenueCatService.instance.identifyNow().timeout(const Duration(seconds: 5));
     } catch (_) {}
+
+    // Paid in onboarding, then signed in: never show another purchase prompt.
+    final paid = await PendingSignup.isMarked();
+    if (paid && entitled == true) {
+      await PendingSignup.clear();
+      await OnboardingStorage.clear();
+    } else if (paid && entitled == false) {
+      final ctx = nav.context;
+      if (ctx.mounted) {
+        IosToast.show(ctx, message: ctx.l10n.onbPurchaseNotLinked, type: ToastType.warning);
+      }
+    }
 
     final user = UserService.instance.currentUserNotifier.value;
     // Older backends don't send the flag: treat as completed.
     final completed = user?['onboardingCompleted'] != false;
 
-    if (!completed && !UserService.instance.isPremium) {
+    if (!paid && !completed && !UserService.instance.isPremium) {
       if (announce) {
         final ctx = nav.context;
         IosToast.show(
